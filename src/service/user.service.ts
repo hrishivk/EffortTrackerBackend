@@ -1016,7 +1016,15 @@ export class userService {
         skip,
         limit,
         status,
-        { parentIds, roomIds, roomLogIds },
+        {
+          parentIds,
+          roomIds,
+          roomLogIds,
+          // An SP or AM opening someone else's tasks: include that person's
+          // imported room tasks, which their own My Tasks leaves to the room.
+          includeImported:
+            (role === "SP" || role === "AM") && !!assigned_to && assigned_to !== id,
+        },
         minExtensions,
         roomId,
         groupId,

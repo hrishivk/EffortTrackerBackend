@@ -836,7 +836,7 @@ export class UserRepository {
     offset?: number,
     limit?: number,
     status?: string | string[],
-    scope?: { parentIds?: string[]; roomIds?: string[]; roomLogIds?: string[] },
+    scope?: { parentIds?: string[]; roomIds?: string[]; roomLogIds?: string[]; includeImported?: boolean },
     minExtensions?: number,
     roomId?: string,
     groupId?: string,
@@ -880,9 +880,9 @@ export class UserRepository {
       // counts under the same where, so totalPages narrows with it.
       if (roomId) {
         whereClause.room_id = roomId;
-      } else {
+      } else if (!scope?.includeImported) {
         // My Tasks and General: an imported room task belongs to its room's
-        // board only.
+        // board only. A manager viewing one person's tasks sees them all.
         whereClause[Op.and] = [
           ...((whereClause[Op.and] as any[]) ?? []),
           { [Op.or]: [{ imported: false }, { room_id: null }] },
