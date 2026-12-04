@@ -631,7 +631,8 @@ export class UserRepository {
     }
   }
   // Stops the clock on every task left running in a day's log. Banks the
-  // elapsed time capped at MAX_SESSION_SECONDS and records end_time at the cap,
+  // elapsed time, keeping the row's total within MAX_SESSION_SECONDS, and
+  // records end_time at the cap,
   // so the row states when it was considered stopped rather than implying the
   // person worked through the night.
   public async closeOpenSessions(daily_log_id: string): Promise<number> {
@@ -644,8 +645,15 @@ export class UserRepository {
         if (!isSessionOpen(task.start_time, task.end_time)) continue;
         const started = new Date(task.start_time!).getTime();
         const elapsed = Math.round((Date.now() - started) / 1000);
-        const banked = Math.min(Math.max(0, elapsed), MAX_SESSION_SECONDS);
-        task.total_seconds = (task.total_seconds ?? 0) + banked;
+        // The cap is on the row's whole total, not just this session: time
+        // banked by earlier sessions that day counts against it, or a task
+        // paused once and left running overnight closes at 8h plus the rest.
+        const prior = task.total_seconds ?? 0;
+        const banked = Math.min(
+          Math.max(0, elapsed),
+          Math.max(0, MAX_SESSION_SECONDS - prior)
+        );
+        task.total_seconds = prior + banked;
         task.total_time = formatDuration(task.total_seconds);
         task.end_time = new Date(started + banked * 1000);
         task.updated_at = new Date();
