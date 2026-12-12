@@ -24,12 +24,12 @@ access one has lapsed). No cookie: `connect_error` "unauthorized".
 | `chat:send` | `{ to, body, replyTo?, clientId? }` | Ack `{ ok, message }` or `{ ok: false, error }`. Both people's sockets get `chat:message`. Body 1–4000 characters; 20 per 10 s. |
 | `chat:typing` | `{ to, typing }` | The other person gets `chat:typing { from, typing }`. |
 | `chat:read` | `{ with }` | Marks what `with` sent you as read. They get `chat:read { by, readAt }`; your other tabs get `chat:read-self { with }`. |
-| `presence:list` | | Ack `{ ok, online: userId[] }`. |
+| `presence:list` | | Ack `{ ok, online: userId[], people: [{ id, name }] }`. |
 
 | Listen | Payload |
 |---|---|
 | `chat:message` | A message, plus `fromName` and the sender's `clientId`. Arrives in every tab of both people. |
-| `presence` | `{ userId, online }` when someone's first tab connects or last tab leaves. |
+| `presence` | `{ userId, name, online }` when someone's first tab connects or last tab leaves. |
 
 Presence and the send limit live in memory: right for one node process. Behind
 several processes, add socket.io's Redis adapter.

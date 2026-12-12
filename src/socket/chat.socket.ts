@@ -21,7 +21,8 @@ const chatService = new ChatService();
 // Twenty messages per ten seconds per person: plenty to type, not to spam.
 const sendLimiter = new RateLimiter(20, 10 * 1000);
 
-const online = new Map<string, number>();
+// Who is connected, with how many tabs, and their name for "Active now".
+const online = new Map<string, { tabs: number; name: string }>();
 const room = (userId: string) => `user:${userId}`;
 
 type Ack = (response: { ok: boolean; error?: string; [key: string]: unknown }) => void;
@@ -92,11 +93,18 @@ export function initChatSocket(server: http.Server): Server {
     const me: string = socket.data.userId;
     socket.join(room(me));
 
-    const count = (online.get(me) ?? 0) + 1;
-    online.set(me, count);
-    if (count === 1) socket.broadcast.emit("presence", { userId: me, online: true });
+    const name = socket.data.userName as string;
+    const tabs = (online.get(me)?.tabs ?? 0) + 1;
+    online.set(me, { tabs, name });
+    if (tabs === 1) socket.broadcast.emit("presence", { userId: me, name, online: true });
 
-    socket.on("presence:list", (ack) => safeAck(ack)({ ok: true, online: [...online.keys()] }));
+    socket.on("presence:list", (ack) =>
+      safeAck(ack)({
+        ok: true,
+        online: [...online.keys()],
+        people: [...online].map(([id, p]) => ({ id, name: p.name })),
+      })
+    );
 
     socket.on("chat:send", async (payload, ack) => {
       const reply = safeAck(ack);
@@ -138,13 +146,13 @@ export function initChatSocket(server: http.Server): Server {
     });
 
     socket.on("disconnect", () => {
-      const left = (online.get(me) ?? 1) - 1;
+      const left = (online.get(me)?.tabs ?? 1) - 1;
       if (left > 0) {
-        online.set(me, left);
+        online.set(me, { tabs: left, name });
         return;
       }
       online.delete(me);
-      socket.broadcast.emit("presence", { userId: me, online: false });
+      socket.broadcast.emit("presence", { userId: me, name, online: false });
     });
   });
 
