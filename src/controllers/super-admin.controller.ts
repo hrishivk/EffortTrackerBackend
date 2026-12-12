@@ -193,6 +193,24 @@ export class SuperAdminController {
       });
     }
   }
+  // GET /role-user/my-dashboard - counts, monthly trend, project split, recent
+  // activity and the caller's own performance row, all for their tasks alone.
+  public async myDashboard(req: Request, res: Response) {
+    try {
+      const data = await SuperAdminService.getMyDashboard(req.user?.id as string);
+      sendResponse(res, HTTP_statusCode.OK, {
+        success: true,
+        message: "Dashboard fetched successfully",
+        data,
+      });
+    } catch (error: any) {
+      sendResponse(res, HTTP_statusCode.InternalServerError, {
+        success: false,
+        message: error.message || "Fetching dashboard failed",
+      });
+    }
+  }
+
   public async projectStats(req: Request, res: Response) {
     try {
       const userId = req.user?.id;
@@ -512,7 +530,7 @@ export class SuperAdminController {
     try {
       const {role,date}=req.query
       const range = optionalRange(req.query.from, req.query.to);
-      const userIds = await SuperAdminService.departmentScope(
+      const userIds = await SuperAdminService.teamScope(
         req.query.domain_id,
         req.user?.id,
         req.user?.role,
@@ -533,7 +551,12 @@ export class SuperAdminController {
 
   public async getTaskCompletionTrend(req: Request, res: Response) {
     try {
-      const data = await SuperAdminService.getTaskCompletionTrend();
+      const userIds = await SuperAdminService.teamScope(
+        req.query.domain_id,
+        req.user?.id,
+        req.user?.role,
+      );
+      const data = await SuperAdminService.getTaskCompletionTrend(userIds);
       sendResponse(res, HTTP_statusCode.OK, {
         success: true,
         message: "Task completion trend fetched successfully",
@@ -550,12 +573,21 @@ export class SuperAdminController {
   public async getTeamPerformance(req: Request, res: Response) {
     try {
       const range = optionalRange(req.query.from, req.query.to);
-      const userIds = await SuperAdminService.departmentScope(
+      const userIds = await SuperAdminService.teamScope(
         req.query.domain_id,
         req.user?.id,
         req.user?.role,
       );
-      const data = await SuperAdminService.getTeamPerformance({ userIds, range });
+      // ?page= or ?limit= asks for one ranked page; neither keeps the full list.
+      const { page, limit } = req.query;
+      const paging =
+        page !== undefined || limit !== undefined
+          ? {
+              page: Math.max(parseInt(page as string) || 1, 1),
+              limit: Math.min(Math.max(parseInt(limit as string) || 10, 1), 100),
+            }
+          : undefined;
+      const data = await SuperAdminService.getTeamPerformance({ userIds, range }, paging);
       sendResponse(res, HTTP_statusCode.OK, {
         success: true,
         message: "Team performance fetched successfully",
@@ -569,10 +601,35 @@ export class SuperAdminController {
     }
   }
 
+  // GET /tasks-by-project?limit=4[&domain_id=][&from=&to=] - the dashboard's
+  // project split: the biggest `limit` projects, the rest folded into one row.
+  public async getTasksByProject(req: Request, res: Response) {
+    try {
+      const range = optionalRange(req.query.from, req.query.to);
+      const userIds = await SuperAdminService.teamScope(
+        req.query.domain_id,
+        req.user?.id,
+        req.user?.role,
+      );
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 4, 1), 20);
+      const data = await SuperAdminService.getTasksByProject({ userIds, range }, limit);
+      sendResponse(res, HTTP_statusCode.OK, {
+        success: true,
+        message: "Tasks by project fetched successfully",
+        data,
+      });
+    } catch (error: any) {
+      sendResponse(res, orgErrorCode(error) ?? HTTP_statusCode.InternalServerError, {
+        success: false,
+        message: error.message || "Fetching tasks by project failed",
+      });
+    }
+  }
+
   public async getRecentActivity(req: Request, res: Response) {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
-      const userIds = await SuperAdminService.departmentScope(
+      const userIds = await SuperAdminService.teamScope(
         req.query.domain_id,
         req.user?.id,
         req.user?.role,
@@ -594,7 +651,7 @@ export class SuperAdminController {
   public async getUpcomingDeadlines(req: Request, res: Response) {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
-      const userIds = await SuperAdminService.departmentScope(
+      const userIds = await SuperAdminService.teamScope(
         req.query.domain_id,
         req.user?.id,
         req.user?.role,

@@ -1,6 +1,7 @@
 import nodemailer, { Transporter } from "nodemailer";
 import path from "path";
 import { welcomeEmailTemplate } from "../templates/welcomeEmail";
+import { vaultCodeEmailTemplate } from "../templates/vaultCodeEmail";
 
 let transporter: Transporter;
 
@@ -37,6 +38,30 @@ export async function sendWelcomeEmail(
     from: `"Effort Tracker - RhythmRX" <${process.env.EMAIL_USER}>`,
     to: toEmail,
     subject: `Welcome to Effort Tracker, ${fullName}!`,
+    html,
+    attachments: [
+      {
+        filename: "rhythmrx-icon.png",
+        path: path.join(ASSETS_DIR, "logo2.png.png"),
+        cid: "rhythmrx-icon",
+      },
+    ],
+  });
+}
+
+// The code that unlocks confidential credentials in the vault.
+export async function sendVaultCodeEmail(
+  toEmail: string,
+  fullName: string,
+  code: string,
+  validMinutes: number
+): Promise<void> {
+  const html = vaultCodeEmailTemplate({ fullName, code, validMinutes });
+
+  await getTransporter().sendMail({
+    from: `"Effort Tracker - RhythmRX" <${process.env.EMAIL_USER}>`,
+    to: toEmail,
+    subject: `${code} is your credentials verification code`,
     html,
     attachments: [
       {

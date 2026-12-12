@@ -38,6 +38,7 @@ export class SuperAdminRoute {
     this.router.get("/task-count", roleGuards.AdminOrSuperAdmin, this.controller.getTaskCount);
     this.router.get("/task-completion-trend", roleGuards.AdminOrSuperAdmin, this.controller.getTaskCompletionTrend);
     this.router.get("/team-performance", roleGuards.AdminOrSuperAdmin, this.controller.getTeamPerformance);
+    this.router.get("/tasks-by-project", roleGuards.AdminOrSuperAdmin, this.controller.getTasksByProject);
     this.router.get("/recent-activity", roleGuards.AdminOrSuperAdmin, this.controller.getRecentActivity);
     this.router.get("/upcoming-deadlines", roleGuards.AdminOrSuperAdmin, this.controller.getUpcomingDeadlines);
 

@@ -240,7 +240,7 @@ export class userController {
           return;
         }
         throw error;
-      }
+      }        
       let assigneeIds: string[] | undefined;
       if (req.query.domain_id !== undefined && req.query.domain_id !== "") {
         try {

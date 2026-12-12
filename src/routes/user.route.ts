@@ -4,10 +4,14 @@ import { roleGuards } from "../middlewares/verifyRole";
 import { WorkspaceController } from "../controllers/workspace.controller";
 import { ReportController } from "../controllers/report.controller";
 import { SuperAdminController } from "../controllers/super-admin.controller";
+import { CredentialController } from "../controllers/credential.controller";
+import { ChatController } from "../controllers/chat.controller";
 export class UserRoute {
   private router: Router = expres.Router();
   private controller = new userController();
   private spController = new SuperAdminController();
+  private credentialController = new CredentialController();
+  private chatController = new ChatController();
   private workspaceController = new WorkspaceController();
   private reportController = new ReportController();
   constructor() {
@@ -16,6 +20,23 @@ export class UserRoute {
     // scoped by the same visibility rule as /list-projects, so a USER or
     // DEVLOPER only counts the projects they are on.
     this.router.get("/project-stats", roleGuards.allAcess, this.spController.projectStats);
+    // The caller's own dashboard: the SP charts' numbers, for their tasks only.
+    this.router.get("/my-dashboard", roleGuards.allAcess, this.spController.myDashboard);
+    // The credentials vault: each person's own, never anyone else's
+    // (docs/credentials-vault-api.md).
+    this.router.get("/credentials", roleGuards.allAcess, this.credentialController.list);
+    this.router.get("/credentials/reveal", roleGuards.allAcess, this.credentialController.reveal);
+    this.router.post("/credentials", roleGuards.allAcess, this.credentialController.create);
+    this.router.patch("/credentials", roleGuards.allAcess, this.credentialController.update);
+    this.router.delete("/credentials", roleGuards.allAcess, this.credentialController.remove);
+    this.router.post("/credentials/send-code", roleGuards.allAcess, this.credentialController.sendCode);
+    this.router.post("/credentials/verify-code", roleGuards.allAcess, this.credentialController.verifyCode);
+    this.router.post("/credentials/lock", roleGuards.allAcess, this.credentialController.lock);
+    // Chat: contacts and history here; live messages over the socket
+    // (docs/chat-api.md).
+    this.router.get("/chat/contacts", roleGuards.allAcess, this.chatController.contacts);
+    this.router.get("/chat/messages", roleGuards.allAcess, this.chatController.messages);
+    this.router.get("/chat/unread-count", roleGuards.allAcess, this.chatController.unreadCount);
     this.router.post("/task", roleGuards.allAcess, this.controller.task);
     // Excel import. allAcess here and narrowed to SP/AM in the controller, so
     // the 403 carries { message } like the rest of the import's errors.

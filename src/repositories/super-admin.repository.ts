@@ -316,6 +316,28 @@ export class superAdminRepository {
     }
   }
 
+  // An AM's team: their own reports plus shared users in one of their domains,
+  // the same people listUsers shows them, without other AMs.
+  public async findManagerTeamIds(manager_id: string): Promise<string[]> {
+    try {
+      const domainPeerIds = await this.getDomainPeerUserIds(manager_id);
+      const rows = await User.findAll({
+        where: {
+          role: { [Op.notIn]: ["SP", "AM"] },
+          [Op.or]: [
+            { manager_id },
+            { is_shared: true, id: { [Op.in]: domainPeerIds } },
+          ],
+        },
+        attributes: ["id"],
+        raw: true,
+      });
+      return rows.map((r: any) => r.id);
+    } catch (error) {
+      throw error;
+    }
+  }
+
   // Replaces a user's domain links with exactly `domain_ids`.
   public async syncUserDomains(user_id: string, domain_ids: string[]) {
     try {
@@ -867,24 +889,29 @@ export class superAdminRepository {
     }
   }
 
-  public async fetchTaskCompletionTrend() {
+  // `userIds` narrows to tasks assigned to these people; absent is company-wide.
+  public async fetchTaskCompletionTrend(userIds?: string[]) {
     try {
+      if (userIds && !userIds.length) return [];
       const results: any = await Task.findAll({
         attributes: [
-          [fn("TO_CHAR", col("updated_at"), "Mon"), "month"],
-          [fn("EXTRACT", literal("MONTH FROM updated_at")), "month_num"],
-          [fn("EXTRACT", literal("YEAR FROM updated_at")), "year"],
-          [fn("COUNT", col("id")), "completed"],
+          [fn("TO_CHAR", col("Task.updated_at"), "Mon"), "month"],
+          [fn("EXTRACT", literal('MONTH FROM "Task"."updated_at"')), "month_num"],
+          [fn("EXTRACT", literal('YEAR FROM "Task"."updated_at"')), "year"],
+          [fn("COUNT", col("Task.id")), "completed"],
         ],
         where: { status: "completed" },
+        include: userIds
+          ? [{ model: DailyTaskLog, as: "dailyLog", attributes: [], required: true, where: { assigned_to: { [Op.in]: userIds } } }]
+          : [],
         group: [
-          fn("TO_CHAR", col("updated_at"), "Mon"),
-          fn("EXTRACT", literal("MONTH FROM updated_at")),
-          fn("EXTRACT", literal("YEAR FROM updated_at")),
+          fn("TO_CHAR", col("Task.updated_at"), "Mon"),
+          fn("EXTRACT", literal('MONTH FROM "Task"."updated_at"')),
+          fn("EXTRACT", literal('YEAR FROM "Task"."updated_at"')),
         ],
         order: [
-          [fn("EXTRACT", literal("YEAR FROM updated_at")), "ASC"],
-          [fn("EXTRACT", literal("MONTH FROM updated_at")), "ASC"],
+          [fn("EXTRACT", literal('YEAR FROM "Task"."updated_at"')), "ASC"],
+          [fn("EXTRACT", literal('MONTH FROM "Task"."updated_at"')), "ASC"],
         ],
         raw: true,
       });
@@ -911,7 +938,7 @@ export class superAdminRepository {
           isBlocked: false,
           ...(scope.userIds ? { id: { [Op.in]: scope.userIds } } : {}),
         },
-        attributes: ["id", "fullName"],
+        attributes: ["id", "fullName", "is_shared"],
         raw: true,
       });
       const logDate = scope.range
@@ -1019,6 +1046,7 @@ export class superAdminRepository {
         return {
           userId: u.id,
           name: u.fullName,
+          isShared: Boolean(u.is_shared),
           assignedProjects: projectMap.get(u.id) || 0,
           yetToStart: stats.yetToStart,
           inProgress: stats.inProgress,
@@ -1027,6 +1055,43 @@ export class superAdminRepository {
           efficiency,
         };
       });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  // Task count per project, biggest first. A task's project is its own
+  // project_id, or its daily log's when the task has none; neither gives a
+  // null row ("No project"). Counts every task, like fetchTaskCount, so the
+  // split adds up to the dashboard's total. `scope` narrows by assignee and
+  // logged date exactly as the other dashboard queries do.
+  public async fetchTasksByProject(
+    scope: { userIds?: string[]; range?: { from: string; to: string } } = {},
+  ): Promise<{ project_id: string | null; name: string | null; count: number }[]> {
+    try {
+      if (scope.userIds && !scope.userIds.length) return [];
+      const filters: string[] = [];
+      if (scope.userIds) filters.push("l.assigned_to IN (:userIds)");
+      if (scope.range) filters.push("l.date BETWEEN :from AND :to");
+      const [rows]: any = await Database.getSequelize().query(
+        `SELECT COALESCE(t.project_id, l.project_id) AS project_id,
+                p.name AS name,
+                COUNT(t.id)::int AS count
+           FROM tracker.tasks t
+           LEFT JOIN tracker.daily_task_logs l ON l.id = t.daily_log_id
+           LEFT JOIN tracker.projects p ON p.id = COALESCE(t.project_id, l.project_id)
+          ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
+          GROUP BY 1, 2
+          ORDER BY count DESC, name ASC`,
+        {
+          replacements: {
+            userIds: scope.userIds ?? [],
+            from: scope.range?.from ?? null,
+            to: scope.range?.to ?? null,
+          },
+        },
+      );
+      return rows.map((r: any) => ({ project_id: r.project_id, name: r.name, count: Number(r.count) || 0 }));
     } catch (error) {
       throw error;
     }

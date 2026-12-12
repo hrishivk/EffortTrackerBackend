@@ -33,6 +33,9 @@ psql -U <username> -d <database> -f src/migrations/029_task_groups_marks_status.
 psql -U <username> -d <database> -f src/migrations/030_task_groups_with_default_lanes.sql
 psql -U <username> -d <database> -f src/migrations/031_org_view.sql
 psql -U <username> -d <database> -f src/migrations/032_task_imported.sql
+psql -U <username> -d <database> -f src/migrations/033_credentials_vault.sql
+psql -U <username> -d <database> -f src/migrations/034_chat_messages.sql
+psql -U <username> -d <database> -f src/migrations/035_chat_reply_to.sql
 ```
 
 (011-013 and 020 are not described below; they were added without a README
@@ -511,3 +514,24 @@ rejected; two NULL codes are allowed.
     **Not yet applied.** Run it BEFORE starting this code: `sync()` does not
     add columns to an existing table, and every users and domains query
     selects the new columns.
+
+33. **033** - The credentials vault (docs/credentials-vault-api.md). Creates
+    `credentials` (each person's own saved logins; username, secret and notes
+    are AES-256-GCM ciphertext) and `credential_verifications` (one row per
+    login session: the sha256 of the emailed code and `unlocked_until`).
+    New tables only, so `sync()` also creates them on startup.
+
+    The app needs `CREDENTIALS_ENC_KEY` (64 hex characters,
+    `openssl rand -hex 32`) in its environment, the SAME value on every server
+    that shares a database. Without it the vault answers "Something went
+    wrong"; with a different key, saved secrets cannot be read.
+
+34. **034** - Direct-message chat (docs/chat-api.md). Creates `chat_messages`
+    (sender, recipient, body, read_at). New table only, so `sync()` also
+    creates it on startup.
+
+35. **035** - Adds `chat_messages.reply_to_id` (FK -> chat_messages, SET
+    NULL), the message a reply answers.
+
+    Run it BEFORE starting this code: `sync()` does not add columns to an
+    existing table, and every chat query selects `reply_to_id`.

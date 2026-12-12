@@ -18,6 +18,9 @@ import initWorkspaceUnlockModel, { WorkspaceUnlock } from "../models/workspace_u
 import initTaskGroupHideModel, { TaskGroupHide } from "../models/task_group_hide";
 import initWorkspaceManagerModel, { WorkspaceManager } from "../models/workspace_manager";
 import initTaskExtensionModel, { TaskExtension } from "../models/task_extension";
+import initCredentialModel, { Credential } from "../models/credential";
+import initCredentialVerificationModel from "../models/credential_verification";
+import initChatMessageModel from "../models/chat_message";
 import { Sequelize } from "sequelize";
 
 export class Associations {
@@ -228,6 +231,14 @@ export class Associations {
       foreignKey: "extended_by",
       as: "extendedBy",
       constraints: false,
+    });
+
+    // Credential -> Project, for the project's name in the vault list. SET NULL:
+    // deleting a project keeps the person's saved credential.
+    Credential.belongsTo(Project, {
+      foreignKey: "project_id",
+      as: "project",
+      onDelete: "SET NULL",
     });
 
     // Task <-> TaskGroup
@@ -501,5 +512,8 @@ export class Associations {
     initWorkspaceManagerModel(sequelize);
     initTaskExtensionModel(sequelize);
     initTaskGroupHideModel(sequelize);
+    initCredentialModel(sequelize);
+    initCredentialVerificationModel(sequelize);
+    initChatMessageModel(sequelize);
   }
 }

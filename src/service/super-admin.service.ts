@@ -182,6 +182,19 @@ export class superAdminService {
     return orgService.departmentUserIds(String(domain.id));
   }
 
+  // The dashboard's people: an AM sees only their team (within the
+  // department, when one is asked for); everyone else keeps departmentScope.
+  public async teamScope(
+    domain_id: unknown,
+    currentUserId?: string,
+    currentUserRole?: string,
+  ): Promise<string[] | undefined> {
+    const department = await this.departmentScope(domain_id, currentUserId, currentUserRole);
+    if (currentUserRole !== Role.Admin || !currentUserId) return department;
+    const team = await SuperAdminRepository.findManagerTeamIds(currentUserId);
+    return department ? team.filter((id) => department.includes(id)) : team;
+  }
+
   public async addUser(data: AddUserDTO, manager_id?: string, creatorRole?: string): Promise<any> {
     const {
       fullName,
@@ -619,38 +632,112 @@ export class superAdminService {
       throw error;
     }
   }
-  public async getTaskCompletionTrend() {
+  public async getTaskCompletionTrend(userIds?: string[]) {
     try {
-      return await SuperAdminRepository.fetchTaskCompletionTrend();
+      return await SuperAdminRepository.fetchTaskCompletionTrend(userIds);
     } catch (error) {
       throw error;
     }
   }
   // Each row gains overdue and onTimeRate, from the same grouped query the org
   // view uses, so the two never disagree.
+  //
+  // With `paging`, the whole scope is still measured - ranking needs every
+  // row - but it comes back ranked (efficiency, then workload) and cut to one
+  // page, and only that page's people get the per-person measures.
   public async getTeamPerformance(
     scope: { userIds?: string[]; range?: { from: string; to: string } } = {},
+    paging?: { page: number; limit: number },
   ) {
     try {
-      const rows = await SuperAdminRepository.fetchTeamPerformance(scope);
-      const measures = await orgRepository.personMeasures({
-        window: { from: scope.range?.from ?? null, to: scope.range?.to ?? null },
-        userIds: rows.map((row: any) => row.userId),
-        today: todayDateOnly(),
-      });
-      const byUser = new Map(measures.map((m) => [m.user_id, m]));
-      return rows.map((row: any) => {
-        const m = byUser.get(row.userId);
-        return {
-          ...row,
-          overdue: m?.overdue ?? 0,
-          onTimeRate: m ? onTimeRateOf(m) : 0,
-        };
-      });
+      const all = await SuperAdminRepository.fetchTeamPerformance(scope);
+      if (!paging) return await this.withPersonMeasures(all, scope.range);
+
+      const workload = (r: any) => r.completed + r.inProgress + r.yetToStart;
+      const ranked = [...all].sort(
+        (a: any, b: any) =>
+          b.efficiency - a.efficiency ||
+          workload(b) - workload(a) ||
+          String(a.name).localeCompare(String(b.name)),
+      );
+      const totalRecords = ranked.length;
+      const totalPages = Math.max(Math.ceil(totalRecords / paging.limit), 1);
+      const currentPage = Math.min(paging.page, totalPages);
+      const start = (currentPage - 1) * paging.limit;
+      const members = await this.withPersonMeasures(
+        ranked.slice(start, start + paging.limit),
+        scope.range,
+      );
+      return { members, totalRecords, totalPages, currentPage };
     } catch (error) {
       throw error;
     }
   }
+  private async withPersonMeasures(rows: any[], range?: { from: string; to: string }) {
+    if (!rows.length) return rows;
+    const measures = await orgRepository.personMeasures({
+      window: { from: range?.from ?? null, to: range?.to ?? null },
+      userIds: rows.map((row: any) => row.userId),
+      today: todayDateOnly(),
+    });
+    const byUser = new Map(measures.map((m) => [m.user_id, m]));
+    return rows.map((row: any) => {
+      const m = byUser.get(row.userId);
+      return {
+        ...row,
+        overdue: m?.overdue ?? 0,
+        onTimeRate: m ? onTimeRateOf(m) : 0,
+      };
+    });
+  }
+  // The biggest `limit` projects by task count, then one "Other" row for the
+  // rest, so the counts always add up to every task in scope.
+  public async getTasksByProject(
+    scope: { userIds?: string[]; range?: { from: string; to: string } } = {},
+    limit = 4,
+  ) {
+    try {
+      const rows = await SuperAdminRepository.fetchTasksByProject(scope);
+      const total = rows.reduce((sum, r) => sum + r.count, 0);
+      const top = rows.slice(0, limit);
+      const rest = rows.slice(limit);
+      const projects = top.map((r) => ({
+        projectId: r.project_id,
+        name: r.project_id ? r.name ?? "Untitled project" : "No project",
+        count: r.count,
+      }));
+      if (rest.length === 1) {
+        // One leftover project is shown as itself, not as "Other".
+        projects.push({
+          projectId: rest[0].project_id,
+          name: rest[0].project_id ? rest[0].name ?? "Untitled project" : "No project",
+          count: rest[0].count,
+        });
+      } else if (rest.length) {
+        projects.push({
+          projectId: null,
+          name: "Other",
+          count: rest.reduce((sum, r) => sum + r.count, 0),
+        });
+      }
+      return { total, projects };
+    } catch (error) {
+      throw error;
+    }
+  }
+  // One person's dashboard, from the same queries as the managers' charts.
+  public async getMyDashboard(userId: string) {
+    const userIds = [userId];
+    const [counts, trend, projects, activity, me] = await Promise.all([
+      this.countTask("USER", todayDateOnly(), { userIds }),
+      this.getTaskCompletionTrend(userIds),
+      this.getTasksByProject({ userIds }, 4),
+      this.getRecentActivity(8, userIds),
+      this.getTeamPerformance({ userIds }),
+    ]);
+    return { counts, trend, projects, activity, me: (me as any[])[0] ?? null };
+  }
+
   public async getRecentActivity(limit?: number, userIds?: string[]) {
     try {
       return await SuperAdminRepository.fetchRecentActivity(limit, userIds);
