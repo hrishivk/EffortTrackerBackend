@@ -533,5 +533,6 @@ rejected; two NULL codes are allowed.
 35. **035** - Adds `chat_messages.reply_to_id` (FK -> chat_messages, SET
     NULL), the message a reply answers.
 
-    Run it BEFORE starting this code: `sync()` does not add columns to an
+    **Applied to the shared database on 2026-12-12.** On any other database,
+    run it BEFORE starting this code: `sync()` does not add columns to an
     existing table, and every chat query selects `reply_to_id`.
