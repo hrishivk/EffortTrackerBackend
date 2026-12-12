@@ -26,6 +26,23 @@ const room = (userId: string) => `user:${userId}`;
 
 type Ack = (response: { ok: boolean; error?: string; [key: string]: unknown }) => void;
 
+// The messages a person may see. Anything else - a database or code error -
+// is logged here and reaches the UI only as the generic fallback.
+const USER_ERRORS = [
+  /^Person not found$/,
+  /^Message is empty$/,
+  /^Messages can be at most \d+ characters$/,
+  /^The message you replied to is gone$/,
+  /^You're sending too fast/,
+];
+
+const publicError = (error: any, fallback: string): string => {
+  const message = String(error?.message ?? "");
+  if (USER_ERRORS.some((re) => re.test(message))) return message;
+  console.error(`[chat] ${fallback}:`, message);
+  return fallback;
+};
+
 const readCookie = (header: string | undefined, name: string): string | undefined => {
   if (!header) return undefined;
   for (const part of header.split(";")) {
@@ -95,7 +112,7 @@ export function initChatSocket(server: http.Server): Server {
         io.to(room(message.to)).to(room(me)).emit("chat:message", out);
         reply({ ok: true, message: out });
       } catch (error: any) {
-        reply({ ok: false, error: error?.message || "Couldn't send the message" });
+        reply({ ok: false, error: publicError(error, "Couldn't send the message") });
       }
     });
 
@@ -116,7 +133,7 @@ export function initChatSocket(server: http.Server): Server {
         }
         reply({ ok: true });
       } catch (error: any) {
-        reply({ ok: false, error: error?.message || "Couldn't mark as read" });
+        reply({ ok: false, error: publicError(error, "Couldn't mark as read") });
       }
     });
 
