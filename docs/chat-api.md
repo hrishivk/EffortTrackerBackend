@@ -22,6 +22,7 @@ access one has lapsed). No cookie: `connect_error` "unauthorized".
 | Emit | Payload | Ack / effect |
 |---|---|---|
 | `chat:send` | `{ to, body, replyTo?, clientId? }` | Ack `{ ok, message }` or `{ ok: false, error }`. Both people's sockets get `chat:message`. Body 1–4000 characters; 20 per 10 s. |
+| `chat:delete` | `{ id }` | Deletes one of your own messages for both people. Both people's sockets get `chat:deleted`. Replies to it keep their text and lose the quote. Shares the send limit. |
 | `chat:typing` | `{ to, typing }` | The other person gets `chat:typing { from, typing }`. |
 | `chat:read` | `{ with }` | Marks what `with` sent you as read. They get `chat:read { by, readAt }`; your other tabs get `chat:read-self { with }`. |
 | `presence:list` | | Ack `{ ok, online: userId[], people: [{ id, name }] }`. |
@@ -29,6 +30,7 @@ access one has lapsed). No cookie: `connect_error` "unauthorized".
 | Listen | Payload |
 |---|---|
 | `chat:message` | A message, plus `fromName` and the sender's `clientId`. Arrives in every tab of both people. |
+| `chat:deleted` | `{ id, from, to, wasUnread, last: { body, at, from } \| null }`: the conversation's new last message, and whether the recipient still had the deleted one unread. |
 | `presence` | `{ userId, name, online }` when someone's first tab connects or last tab leaves. |
 
 Presence and the send limit live in memory: right for one node process. Behind

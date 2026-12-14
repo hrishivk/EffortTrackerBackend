@@ -34,6 +34,7 @@ const USER_ERRORS = [
   /^Message is empty$/,
   /^Messages can be at most \d+ characters$/,
   /^The message you replied to is gone$/,
+  /^Message not found$/,
   /^You're sending too fast/,
 ];
 
@@ -121,6 +122,19 @@ export function initChatSocket(server: http.Server): Server {
         reply({ ok: true, message: out });
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't send the message") });
+      }
+    });
+
+    socket.on("chat:delete", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const wait = sendLimiter.check(me);
+        if (wait !== null) throw new Error(`You're sending too fast. Wait ${wait}s`);
+        const deleted = await chatService.remove(me, payload?.id);
+        io.to(room(deleted.to)).to(room(me)).emit("chat:deleted", deleted);
+        reply({ ok: true });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't delete the message") });
       }
     });
 

@@ -154,6 +154,27 @@ export class ChatService {
     return view(row, quoted);
   }
 
+  // Deletes one of my own messages for both people. Replies to it keep their
+  // text and lose the quote (reply_to_id is ON DELETE SET NULL). Returns what
+  // both sides need to update: the conversation's new last message, and
+  // whether the recipient still had it unread.
+  public async remove(me: string, id: unknown) {
+    if (typeof id !== "string" || !id) throw new Error("Message not found");
+    const row = await ChatMessage.findOne({ where: { id, sender_id: me } });
+    if (!row) throw new Error("Message not found");
+    const other = row.recipient_id;
+    const wasUnread = !row.read_at;
+    await row.destroy();
+    const latest = await ChatMessage.findOne({ where: between(me, other), order: [["created_at", "DESC"]] });
+    return {
+      id,
+      from: me,
+      to: other,
+      wasUnread,
+      last: latest ? { body: latest.body, at: latest.created_at, from: latest.sender_id } : null,
+    };
+  }
+
   // Marks what `other` sent me as read; returns when, or null if nothing was unread.
   public async markRead(me: string, other: unknown) {
     const withId = await this.assertContact(me, other);
