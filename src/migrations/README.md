@@ -36,6 +36,7 @@ psql -U <username> -d <database> -f src/migrations/032_task_imported.sql
 psql -U <username> -d <database> -f src/migrations/033_credentials_vault.sql
 psql -U <username> -d <database> -f src/migrations/034_chat_messages.sql
 psql -U <username> -d <database> -f src/migrations/035_chat_reply_to.sql
+psql -U <username> -d <database> -f src/migrations/036_room_messages.sql
 ```
 
 (011-013 and 020 are not described below; they were added without a README
@@ -536,3 +537,7 @@ rejected; two NULL codes are allowed.
     **Applied to the shared database on 2026-12-12.** On any other database,
     run it BEFORE starting this code: `sync()` does not add columns to an
     existing table, and every chat query selects `reply_to_id`.
+
+36. **036** - Room group chat (docs/room-chat-api.md). Creates
+    `room_messages` (room, sender, body, reply_to_id). New table only, so
+    `sync()` also creates it on startup.

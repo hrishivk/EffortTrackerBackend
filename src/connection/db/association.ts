@@ -21,6 +21,7 @@ import initTaskExtensionModel, { TaskExtension } from "../models/task_extension"
 import initCredentialModel, { Credential } from "../models/credential";
 import initCredentialVerificationModel from "../models/credential_verification";
 import initChatMessageModel from "../models/chat_message";
+import initRoomMessageModel from "../models/room_message";
 import { Sequelize } from "sequelize";
 
 export class Associations {
@@ -515,5 +516,6 @@ export class Associations {
     initCredentialModel(sequelize);
     initCredentialVerificationModel(sequelize);
     initChatMessageModel(sequelize);
+    initRoomMessageModel(sequelize);
   }
 }

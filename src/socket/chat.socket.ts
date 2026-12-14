@@ -5,6 +5,7 @@ import { envConfig } from "../config/env.config";
 import { ALLOWED_ORIGINS } from "../config/express.config";
 import { User } from "../connection/models/user";
 import { ChatService } from "../service/chat.service";
+import { RoomChatService } from "../service/room-chat.service";
 import { RateLimiter } from "../utils/rateLimiter";
 
 // Live direct messages over socket.io (docs/chat-api.md).
@@ -18,12 +19,15 @@ import { RateLimiter } from "../utils/rateLimiter";
 // process; behind several processes it would need socket.io's Redis adapter.
 
 const chatService = new ChatService();
+const roomChatService = new RoomChatService();
 // Twenty messages per ten seconds per person: plenty to type, not to spam.
 const sendLimiter = new RateLimiter(20, 10 * 1000);
 
 // Who is connected, with how many tabs, and their name for "Active now".
 const online = new Map<string, { tabs: number; name: string }>();
 const room = (userId: string) => `user:${userId}`;
+// Everyone with a room's chat open.
+const roomChannel = (roomId: string) => `roomchat:${roomId}`;
 
 type Ack = (response: { ok: boolean; error?: string; [key: string]: unknown }) => void;
 
@@ -35,6 +39,8 @@ const USER_ERRORS = [
   /^Messages can be at most \d+ characters$/,
   /^The message you replied to is gone$/,
   /^Message not found$/,
+  /^Room not found$/,
+  /^Your session is no longer valid\. Please sign in again$/,
   /^You're sending too fast/,
 ];
 
@@ -54,12 +60,14 @@ const readCookie = (header: string | undefined, name: string): string | undefine
   return undefined;
 };
 
-const userFromCookies = (header: string | undefined): { id: string; role: string } | null => {
+const userFromCookies = (header: string | undefined): { id: string; role: string; sid?: string } | null => {
   const tryVerify = (token: string | undefined, secret: string | undefined) => {
     if (!token || !secret) return null;
     try {
       const decoded = jwt.verify(token, secret) as JwtPayload;
-      return decoded?.id ? { id: String(decoded.id), role: String(decoded.role) } : null;
+      return decoded?.id
+        ? { id: String(decoded.id), role: String(decoded.role), sid: decoded.sid ? String(decoded.sid) : undefined }
+        : null;
     } catch {
       return null;
     }
@@ -85,6 +93,10 @@ export function initChatSocket(server: http.Server): Server {
     );
     if (!row) return next(new Error("unauthorized"));
     socket.data.userId = user.id;
+    // Room chat applies the room's access rule, which needs the role and the
+    // login session (a private workspace is unlocked per session).
+    socket.data.role = user.role;
+    socket.data.sid = user.sid;
     // Sent with each message so the recipient's popup can say who it's from.
     socket.data.userName = row.fullName;
     next();
@@ -136,6 +148,64 @@ export function initChatSocket(server: http.Server): Server {
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't delete the message") });
       }
+    });
+
+    // ── Room chat ──────────────────────────────────────────────────────────
+    const caller = () => ({ id: me, role: socket.data.role as string, sid: socket.data.sid as string | undefined });
+
+    // Opening a room's chat: only someone who may open the room joins its channel.
+    socket.on("room:join", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const { roomId } = await roomChatService.access(caller(), payload?.roomId);
+        socket.join(roomChannel(roomId));
+        reply({ ok: true });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't open the room chat") });
+      }
+    });
+
+    socket.on("room:leave", (payload) => {
+      if (typeof payload?.roomId === "string") socket.leave(roomChannel(payload.roomId));
+    });
+
+    socket.on("room:send", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const wait = sendLimiter.check(me);
+        if (wait !== null) throw new Error(`You're sending too fast. Wait ${wait}s`);
+        const message = await roomChatService.send(caller(), payload?.roomId, payload?.body, payload?.replyTo);
+        const out = { ...message, clientId: typeof payload?.clientId === "string" ? payload.clientId : undefined };
+        io.to(roomChannel(message.roomId)).emit("room:message", out);
+        reply({ ok: true, message: out });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't send the message") });
+      }
+    });
+
+    socket.on("room:delete", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const wait = sendLimiter.check(me);
+        if (wait !== null) throw new Error(`You're sending too fast. Wait ${wait}s`);
+        const deleted = await roomChatService.remove(caller(), payload?.id);
+        io.to(roomChannel(deleted.roomId)).emit("room:deleted", deleted);
+        reply({ ok: true });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't delete the message") });
+      }
+    });
+
+    // Only to a channel this socket was let into.
+    socket.on("room:typing", (payload) => {
+      const roomId = payload?.roomId;
+      if (typeof roomId !== "string" || !socket.rooms.has(roomChannel(roomId))) return;
+      socket.to(roomChannel(roomId)).emit("room:typing", {
+        roomId,
+        from: me,
+        name: socket.data.userName as string,
+        typing: payload?.typing === true,
+      });
     });
 
     socket.on("chat:typing", (payload) => {

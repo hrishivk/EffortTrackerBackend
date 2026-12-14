@@ -1257,6 +1257,33 @@ export class WorkspaceService {
     }
   }
 
+  // Room chat's gate (service/room-chat.service.ts): the same rule as getRoom,
+  // without loading the members. `canManage` lets the caller remove anyone's
+  // message.
+  public async roomAccess(
+    callerId: string,
+    callerRole: string | undefined,
+    id: string,
+    sid?: string
+  ) {
+    if (!id) throw new Error(ROOM_NOT_FOUND);
+    const room = await workspaceRepository.findRoom(id);
+    if (!room) throw new Error(ROOM_NOT_FOUND);
+    const workspace = await workspaceRepository.findRaw(room.workspace_id);
+    if (!workspace) throw new Error(ROOM_NOT_FOUND);
+    const viewer = await this.resolveViewer(
+      callerId,
+      callerRole,
+      workspace,
+      sid
+    );
+    if (!viewer) throw new Error(ROOM_NOT_FOUND);
+    if (viewer.visibleRoomIds && !viewer.visibleRoomIds.includes(room.id)) {
+      throw new Error(ROOM_NOT_FOUND);
+    }
+    return { roomId: room.id as string, canManage: viewer.canManage };
+  }
+
   // ── Join flow ─────────────────────────────────────────────────────────────
 
   // POST /role-user/workspaces/join

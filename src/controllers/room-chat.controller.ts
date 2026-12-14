@@ -1,0 +1,35 @@
+import { Request, Response } from "express";
+import { sendResponse } from "../utils/sendResponse";
+import HTTP_statusCode from "../Enums/statuCode";
+import { STALE_SESSION } from "../repositories/workspace.repository";
+import { RoomChatService } from "../service/room-chat.service";
+
+const roomChatService = new RoomChatService();
+
+// A room's chat history; sending, deleting and typing go over the socket
+// (socket/chat.socket.ts, docs/room-chat-api.md).
+export class RoomChatController {
+  public messages = async (req: Request, res: Response) => {
+    try {
+      const data = await roomChatService.history(
+        { id: req.user?.id as string, role: req.user?.role, sid: req.user?.sid },
+        req.query.room,
+        req.query.before
+      );
+      sendResponse(res, HTTP_statusCode.OK, { success: true, message: "Messages fetched", data });
+    } catch (error: any) {
+      const message = error?.message;
+      if (message === "Room not found") {
+        return sendResponse(res, HTTP_statusCode.NotFound, { success: false, message });
+      }
+      if (message === STALE_SESSION) {
+        return sendResponse(res, HTTP_statusCode.unAuthorized, { success: false, message });
+      }
+      console.error("[room-chat] history:", message);
+      sendResponse(res, HTTP_statusCode.InternalServerError, {
+        success: false,
+        message: "Something went wrong with room chat",
+      });
+    }
+  };
+}
