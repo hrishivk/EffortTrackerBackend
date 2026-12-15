@@ -29,6 +29,18 @@ const room = (userId: string) => `user:${userId}`;
 // Everyone with a room's chat open.
 const roomChannel = (roomId: string) => `roomchat:${roomId}`;
 
+// Who from the app is in each meeting's Google Meet call: meeting id → the
+// sockets whose tab has its Meet window open. When the last one leaves (its
+// window closed, or its tab gone) and nobody comes back within the grace,
+// the meeting is marked ended for everyone. In memory: one server process.
+const inCall = new Map<string, Set<string>>();
+const emptyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+// Room for a reload or a quick rejoin before the card says ended.
+const LEFT_CALL_GRACE_MS = 45_000;
+// A tab that vanished (closed, crashed, lost its connection) may still have
+// the call open in its Meet window, so it gets longer.
+const GONE_GRACE_MS = 120_000;
+
 type Ack = (response: { ok: boolean; error?: string; [key: string]: unknown }) => void;
 
 // The messages a person may see. Anything else - a database or code error -
@@ -250,6 +262,49 @@ export function initChatSocket(server: http.Server): Server {
       }
     });
 
+    // I'm in a meeting's call (its Meet window opened from this tab), or I've
+    // left it (the window closed). The last one out ends the meeting.
+    const leaveCall = (id: string, grace: number) => {
+      const here = inCall.get(id);
+      if (!here?.delete(socket.id) || here.size) return;
+      inCall.delete(id);
+      clearTimeout(emptyTimers.get(id));
+      emptyTimers.set(
+        id,
+        setTimeout(async () => {
+          emptyTimers.delete(id);
+          if (inCall.get(id)?.size) return;
+          try {
+            const ended = await roomChatService.autoEndMeeting(id);
+            if (!ended) return;
+            const { to, ...out } = ended;
+            io.to([roomChannel(out.roomId), ...to.map(room)]).emit("room:meeting-ended", out);
+          } catch (error: any) {
+            console.error("Auto-ending a meeting failed:", error?.message ?? error);
+          }
+        }, grace)
+      );
+    };
+
+    socket.on("room:meet-in", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const id = await roomChatService.meetingInCall(caller(), payload?.id);
+        clearTimeout(emptyTimers.get(id));
+        emptyTimers.delete(id);
+        const here = inCall.get(id) ?? new Set<string>();
+        here.add(socket.id);
+        inCall.set(id, here);
+        reply({ ok: true });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't join the meeting") });
+      }
+    });
+
+    socket.on("room:meet-out", (payload) => {
+      if (typeof payload?.id === "string") leaveCall(payload.id, LEFT_CALL_GRACE_MS);
+    });
+
     socket.on("room:delete", async (payload, ack) => {
       const reply = safeAck(ack);
       try {
@@ -314,6 +369,7 @@ export function initChatSocket(server: http.Server): Server {
     });
 
     socket.on("disconnect", () => {
+      for (const [id, here] of inCall) if (here.has(socket.id)) leaveCall(id, GONE_GRACE_MS);
       const left = (online.get(me)?.tabs ?? 1) - 1;
       if (left > 0) {
         online.set(me, { tabs: left, name });

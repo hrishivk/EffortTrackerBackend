@@ -341,13 +341,40 @@ export class RoomChatService {
     if (message.sender_id !== caller.id && !access.canManage) {
       throw new Error("Only the host or a manager can end this meeting");
     }
+    return this.finishMeeting(meeting, message, caller.id);
+  }
+
+  // Someone may say they're in (or have left) a meeting's call: anyone who can
+  // open its room, while it's running (not ended, and not still to come).
+  public async meetingInCall(caller: RoomCaller, messageId: unknown): Promise<string> {
+    if (typeof messageId !== "string" || !messageId) throw new Error("Meeting not found");
+    const meeting = await RoomMeeting.findByPk(messageId);
+    if (!meeting || meeting.ended_at) throw new Error("Meeting not found");
+    const access = await this.access(caller, meeting.room_id).catch(() => null);
+    if (!access) throw new Error("Meeting not found");
+    return meeting.message_id;
+  }
+
+  // Everyone from the app has left the call: the meeting ended, by nobody in
+  // particular. Null when it already ended (or was never there).
+  public async autoEndMeeting(messageId: string) {
+    const meeting = await RoomMeeting.findByPk(messageId);
+    const message = meeting ? await RoomMessage.findByPk(messageId) : null;
+    if (!meeting || !message || meeting.ended_at) return null;
+    // A scheduled meeting someone peeked into early isn't over before it starts.
+    if (meeting.scheduled_for && meeting.scheduled_for > new Date()) return null;
+    return this.finishMeeting(meeting, message, null);
+  }
+
+  // Ends it (once) and says who to tell; endedBy null: the call emptied.
+  private async finishMeeting(meeting: RoomMeeting, message: RoomMessage, endedBy: string | null) {
     const already = !!meeting.ended_at;
-    if (!already) await meeting.update({ ended_at: new Date(), ended_by: caller.id });
+    if (!already) await meeting.update({ ended_at: new Date(), ended_by: endedBy });
     const names = await namesOf(meeting.ended_by ? [meeting.ended_by] : []);
     const state = stateOf(meeting, names);
     // Ended before its time: it was cancelled.
     const cancelled = !!state.scheduledFor && !!state.endedAt && state.endedAt < state.scheduledFor;
-    const told = already ? null : await this.meetingEndedRecipients(message, state, caller.id, cancelled);
+    const told = already ? null : await this.meetingEndedRecipients(message, state, endedBy, cancelled);
     return {
       id: message.id,
       roomId: message.room_id,
@@ -367,7 +394,7 @@ export class RoomChatService {
   private async meetingEndedRecipients(
     row: RoomMessage,
     state: RoomMeetingState,
-    endedBy: string,
+    endedBy: string | null,
     cancelled: boolean
   ): Promise<{ to: string[]; roomName: string; workspaceName: string } | null> {
     try {
