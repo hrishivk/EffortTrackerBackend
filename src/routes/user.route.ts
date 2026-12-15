@@ -183,6 +183,8 @@ export class UserRoute {
     // No team report here on purpose — a USER manages nobody, and §3 answers
     // that with a 403 rather than a team of one.
     this.router.get("/reports/user", roleGuards.allAcess, this.reportController.userReport);
+    // A room's chart, for anyone who can open the room (every role uses this prefix for rooms).
+    this.router.get("/reports/room", roleGuards.allAcess, this.reportController.roomReport);
   }
   public getRouter(): Router {
     return this.router;

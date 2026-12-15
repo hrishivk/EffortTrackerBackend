@@ -7,7 +7,10 @@ import {
   ReportDirectoryRepository,
   ReportRepository,
   TASK_ROWS_LIMIT,
+  roomWorkerIds,
 } from "../repositories/report.repository";
+import { STALE_SESSION, WorkspaceRepository } from "../repositories/workspace.repository";
+import { WorkspaceService } from "./workspace.service";
 import { superAdminRepository } from "../repositories/super-admin.repository";
 import { TaskGroupRepository } from "../repositories/task-group.repository";
 import orgService, { OrgAccessError, OrgNotFoundError } from "./org.service";
@@ -22,6 +25,8 @@ const reportRepository = new ReportRepository();
 const directory = new ReportDirectoryRepository();
 const SuperAdminRepository = new superAdminRepository();
 const taskGroupRepository = new TaskGroupRepository();
+const workspaceRepository = new WorkspaceRepository();
+const workspaceService = new WorkspaceService();
 
 export class ReportAccessError extends Error {
   public readonly name = "ReportAccessError";
@@ -381,6 +386,84 @@ export class ReportService {
       };
     } catch (error) {
       console.error("Error in teamReport:", error);
+      throw error;
+    }
+  }
+
+  // ── Room report: the work done on one room's board ────────────────────────
+  //
+  // Anyone who can open the room may read it, the same rule as its chat. The
+  // people are the room's members plus anyone who logged one of its tasks and
+  // has since left, so the chart doesn't lose their work.
+  public async roomReport(input: {
+    viewer: Viewer & { sid?: string };
+    room_id: string;
+    range: DateRange;
+  }) {
+    try {
+      let access: { roomId: string };
+      try {
+        access = await workspaceService.roomAccess(
+          input.viewer.id,
+          input.viewer.role,
+          input.room_id,
+          input.viewer.sid
+        );
+      } catch (error: any) {
+        if (error?.message === STALE_SESSION) throw error;
+        throw new ReportNotFoundError("Room not found");
+      }
+      const room = await workspaceRepository.findRoom(access.roomId);
+
+      const ids = [
+        ...new Set([
+          ...(await workspaceRepository.activeRoomMemberIds(access.roomId)),
+          ...(await roomWorkerIds(access.roomId)),
+        ]),
+      ];
+      const members = await directory.membersByIds(ids);
+      const filters = { userIds: ids, room_id: access.roomId };
+      const previous = previousRange(input.range);
+
+      const [currentBuckets, previousBuckets, memberBuckets, breakdown] =
+        await Promise.all([
+          reportRepository.dailyTotals({ ...filters, ...input.range }),
+          reportRepository.dailyTotals({ ...filters, ...previous }),
+          reportRepository.memberTotals({ ...filters, ...input.range }),
+          reportRepository.breakdown({ ...filters, ...input.range }),
+        ]);
+
+      const byUser = new Map(
+        memberBuckets.map((bucket) => [bucket.user_id, bucket])
+      );
+      const tally = (key: "status" | "priority", label: (v: string) => string) => {
+        const counts = new Map<string, number>();
+        for (const row of breakdown) {
+          const name = label(row[key]);
+          counts.set(name, (counts.get(name) ?? 0) + row.count);
+        }
+        return [...counts].map(([name, count]) => ({ name, count }));
+      };
+      return {
+        room: { id: access.roomId, name: room?.name ?? null },
+        range: { from: input.range.from, to: input.range.to },
+        member_count: members.length,
+        totals: totalsFrom(currentBuckets),
+        previous: previousTotalsFrom(previousBuckets),
+        daily: fillDaily(input.range, currentBuckets),
+        by_status: tally("status", displayStatus),
+        by_priority: tally("priority", (p) => p),
+        members: members
+          .map((member) => summariseMember(member, byUser.get(member.id)))
+          .sort(
+            (a, b) =>
+              b.total_seconds - a.total_seconds ||
+              b.tasks_worked - a.tasks_worked ||
+              (a.user.fullName ?? "").localeCompare(b.user.fullName ?? "")
+          ),
+      };
+    } catch (error) {
+      console.error("Error in roomReport:", error);
       throw error;
     }
   }

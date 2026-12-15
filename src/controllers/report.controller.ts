@@ -6,9 +6,11 @@ import reportService, {
   ReportNotFoundError,
 } from "../service/report.service";
 import { DateRangeError, parseDateRange } from "../utils/dateRange";
+import { STALE_SESSION } from "../repositories/workspace.repository";
 
 
 const reportErrorCode = (error: unknown): HTTP_statusCode => {
+  if ((error as any)?.message === STALE_SESSION) return HTTP_statusCode.unAuthorized;
   if (error instanceof DateRangeError) return HTTP_statusCode.BadRequest;
   if (error instanceof ReportAccessError) return HTTP_statusCode.NoAccess;
   if (error instanceof ReportNotFoundError) return HTTP_statusCode.NotFound;
@@ -100,6 +102,43 @@ export class ReportController {
         department_id: optional(req.query.domain_id) ?? optional(req.query.department_id),
         page,
         limit,
+      });
+
+      sendResponse(res, HTTP_statusCode.OK, {
+        success: true,
+        message: "Report generated successfully",
+        data,
+      });
+    } catch (error: any) {
+      fail(res, error, "Failed to generate the report");
+    }
+  }
+
+  // GET /reports/room?room_id=&from=&to= — a room's work, day by day and per person.
+  public async roomReport(req: Request, res: Response): Promise<void> {
+    try {
+      const viewer = req.user;
+      if (!viewer?.id) {
+        sendResponse(res, HTTP_statusCode.unAuthorized, {
+          success: false,
+          message: "Unauthorized: user not found in token",
+        });
+        return;
+      }
+      const room_id = optional(req.query.room_id);
+      if (!room_id) {
+        sendResponse(res, HTTP_statusCode.BadRequest, {
+          success: false,
+          message: "room_id is required",
+        });
+        return;
+      }
+      const range = parseDateRange(req.query.from, req.query.to);
+
+      const data = await reportService.roomReport({
+        viewer: { id: viewer.id, role: viewer.role, sid: viewer.sid },
+        room_id,
+        range,
       });
 
       sendResponse(res, HTTP_statusCode.OK, {

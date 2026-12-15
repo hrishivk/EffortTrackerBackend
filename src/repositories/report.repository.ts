@@ -20,6 +20,7 @@ const SCOPED_WHERE = `
    WHERE dl.date BETWEEN CAST(:from AS date) AND CAST(:to AS date)
      AND dl.assigned_to IN (:userIds)
      AND (:projectId IS NULL OR t.project_id = :projectId)
+     AND (CAST(:roomId AS varchar) IS NULL OR t.room_id = :roomId)
      -- The status-group filter, matched on the NORMALISED name rather than on
      -- tasks.group_id or on the literal name. Both of the obvious alternatives
      -- are wrong, measured on the live data for the Yet to Start lane:
@@ -88,6 +89,8 @@ export interface ReportFilters {
   project_id?: string | null;
   // The status group's NAME, not its id — see the filter comment above.
   group_name?: string | null;
+  // Only the tasks created on this room's board (the room report).
+  room_id?: string | null;
 }
 
 export interface Measures {
@@ -99,6 +102,12 @@ export interface Measures {
 
 export interface DailyBucket extends Measures {
   date: string;
+}
+
+export interface BreakdownRow {
+  status: string;
+  priority: string;
+  count: number;
 }
 
 export interface MemberBucket extends Measures {
@@ -154,6 +163,7 @@ export class ReportRepository {
             userIds: filters.userIds,
             projectId: filters.project_id ?? null,
             groupName: filters.group_name ?? null,
+            roomId: filters.room_id ?? null,
           },
           type: QueryTypes.SELECT,
         }
@@ -166,6 +176,44 @@ export class ReportRepository {
     }
   }
 
+
+  // Task counts by status and priority over the window (the room report's
+  // donut and priority bars). Status is the raw value; the service names it
+  // with displayStatus, which also merges "Yet to Start" and yet_to_start.
+  public async breakdown(filters: ReportFilters): Promise<BreakdownRow[]> {
+    try {
+      if (!filters.userIds.length) return [];
+
+      const sequelize = Database.getSequelize();
+      const rows: any[] = await sequelize.query(
+        `SELECT COALESCE(t.status, '') AS status,
+                COALESCE(t.priority::text, 'None') AS priority,
+                COUNT(t.id)::int AS count
+          ${SCOPED_ROWS}
+           GROUP BY 1, 2`,
+        {
+          replacements: {
+            from: filters.from,
+            to: filters.to,
+            userIds: filters.userIds,
+            projectId: filters.project_id ?? null,
+            groupName: filters.group_name ?? null,
+            roomId: filters.room_id ?? null,
+          },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      return rows.map((row) => ({
+        status: String(row.status ?? ""),
+        priority: String(row.priority),
+        count: num(row.count),
+      }));
+    } catch (error) {
+      console.error("Error in breakdown:", error);
+      throw error;
+    }
+  }
 
   public async memberTotals(filters: ReportFilters): Promise<MemberBucket[]> {
     try {
@@ -184,6 +232,7 @@ export class ReportRepository {
             userIds: filters.userIds,
             projectId: filters.project_id ?? null,
             groupName: filters.group_name ?? null,
+            roomId: filters.room_id ?? null,
           },
           type: QueryTypes.SELECT,
         }
@@ -234,6 +283,7 @@ export class ReportRepository {
             userIds: filters.userIds,
             projectId: filters.project_id ?? null,
             groupName: filters.group_name ?? null,
+            roomId: filters.room_id ?? null,
           },
           type: QueryTypes.SELECT,
         }
@@ -257,6 +307,20 @@ export class ReportRepository {
     }
   }
 }
+
+
+// Everyone who has logged a task from this room's board, members who have
+// since left included, so their work stays on the room's chart.
+export const roomWorkerIds = async (room_id: string): Promise<string[]> => {
+  const rows: any[] = await Database.getSequelize().query(
+    `SELECT DISTINCT dl.assigned_to AS user_id
+       FROM ${TASKS} t
+       JOIN ${DAILY_LOGS} dl ON dl.id = t.daily_log_id
+      WHERE t.room_id = :roomId`,
+    { replacements: { roomId: room_id }, type: QueryTypes.SELECT }
+  );
+  return rows.map((row) => String(row.user_id));
+};
 
 
 const ACTIVE_MEMBER_ROLES = ["AM", "MG", "USER", "DEVLOPER"];
