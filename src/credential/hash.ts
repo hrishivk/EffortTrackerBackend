@@ -55,7 +55,7 @@ export class credentialHashing {
         expiresIn: "15m",
       });
       const refreshToken = jwt.sign(payload, envConfig.REFRESH_SECRET, {
-        expiresIn: "16h",
+        expiresIn: "1d",
       });
       return { accessToken, refreshToken };
     } catch (error) {

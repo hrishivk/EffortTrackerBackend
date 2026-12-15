@@ -236,13 +236,14 @@ export function initChatSocket(server: http.Server): Server {
       }
     });
 
-    // The host (or a manager) ends a shared meeting: its card shows "ended"
-    // for everyone in the room's chat.
+    // The host (or a manager) ends or cancels a shared meeting: its card shows
+    // "ended" / "cancelled" for everyone in the room's chat, and every member,
+    // wherever they are in the app, hears it (a cancel pops up for them).
     socket.on("room:meet-end", async (payload, ack) => {
       const reply = safeAck(ack);
       try {
-        const ended = await roomChatService.endMeeting(caller(), payload?.id);
-        io.to(roomChannel(ended.roomId)).emit("room:meeting-ended", ended);
+        const { to, ...ended } = await roomChatService.endMeeting(caller(), payload?.id);
+        io.to([roomChannel(ended.roomId), ...to.map(room)]).emit("room:meeting-ended", ended);
         reply({ ok: true, ...ended });
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't end the meeting") });

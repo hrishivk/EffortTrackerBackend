@@ -30,7 +30,7 @@ export class AuthController {
       res.cookie("rhythmrx_refresh_auth", data.token?.refreshToken, {
         httpOnly: true,
         secure: true,
-        maxAge: 16 * 60 * 60 * 1000,
+        maxAge: 24 * 60 * 60 * 1000,
         sameSite: "none",
         path: "/",
       });

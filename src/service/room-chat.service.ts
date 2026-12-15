@@ -320,9 +320,56 @@ export class RoomChatService {
     if (message.sender_id !== caller.id && !access.canManage) {
       throw new Error("Only the host or a manager can end this meeting");
     }
-    if (!meeting.ended_at) await meeting.update({ ended_at: new Date(), ended_by: caller.id });
+    const already = !!meeting.ended_at;
+    if (!already) await meeting.update({ ended_at: new Date(), ended_by: caller.id });
     const names = await namesOf(meeting.ended_by ? [meeting.ended_by] : []);
-    return { id: message.id, roomId: message.room_id, meeting: stateOf(meeting, names) };
+    const state = stateOf(meeting, names);
+    // Ended before its time: it was cancelled.
+    const cancelled = !!state.scheduledFor && !!state.endedAt && state.endedAt < state.scheduledFor;
+    const told = already ? null : await this.meetingEndedRecipients(message, state, caller.id, cancelled);
+    return {
+      id: message.id,
+      roomId: message.room_id,
+      meeting: state,
+      cancelled,
+      roomName: told?.roomName ?? null,
+      workspaceName: told?.workspaceName ?? null,
+      // Everyone in the room but whoever ended it, wherever they are in the
+      // app, not only those with the room's chat open. Not sent to clients.
+      to: told?.to ?? [],
+    };
+  }
+
+  // Who hears that a meeting ended: the room's members (the host too, when a
+  // manager ended it) but not the one who ended it. A cancelled scheduled
+  // meeting also goes in their bell, as its scheduling did. Never throws.
+  private async meetingEndedRecipients(
+    row: RoomMessage,
+    state: RoomMeetingState,
+    endedBy: string,
+    cancelled: boolean
+  ): Promise<{ to: string[]; roomName: string; workspaceName: string } | null> {
+    try {
+      const message = view(row, await namesOf([row.sender_id]));
+      const told = await this.recipients(message, []);
+      if (!told) return null;
+      const to = [message.from, ...told.mentioned, ...told.others].filter((id) => id !== endedBy);
+      if (cancelled && to.length) {
+        const what = state.title ? `"${state.title}"` : "a Google Meet";
+        await notificationRepo
+          .createMany(to, {
+            type: "room_meeting_cancelled",
+            title: "Meeting Cancelled",
+            message: `${state.endedByName ?? "Someone"} cancelled ${what} in room "${told.notice.roomName}"`,
+            reference_id: message.roomId,
+          })
+          .catch((error: any) => console.error("Notification (room_meeting_cancelled) failed:", error?.message));
+      }
+      return { to, roomName: told.notice.roomName, workspaceName: told.notice.workspaceName };
+    } catch (error: any) {
+      console.error("Meeting ended notice failed:", error?.message ?? error);
+      return null;
+    }
   }
 
   // Everyone in the room but the host hears a meeting started or scheduled:

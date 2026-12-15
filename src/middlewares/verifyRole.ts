@@ -16,6 +16,15 @@ declare module "express-serve-static-core" {
 const authorize = (allowedRoles: Role[]) => {
   return async (req: Request, res: Response, next: NextFunction):Promise<any> => {
     let token = req.cookies?.rhythmrx_auth;
+    // An access token that has just expired is the same as none: fall back to
+    // the refresh token below rather than answering 401, which logs people out.
+    if (token) {
+      try {
+        jwt.verify(token, JWT_SECRET);
+      } catch {
+        token = undefined;
+      }
+    }
     try {
       if (!token) {
         const refreshToken = req.cookies?.rhythmrx_refresh_auth;
@@ -47,11 +56,12 @@ const authorize = (allowedRoles: Role[]) => {
         res.cookie("rhythmrx_refresh_auth", newTokens.refreshToken, {
           httpOnly: true,
           secure: true,
-          maxAge: 16 * 60 * 60 * 1000,
+          maxAge: 24 * 60 * 60 * 1000,
           sameSite: "none",
           path: "/",
         });
-         newTokens.accessToken;
+        // Carry on with the new token; without this the request still failed.
+        token = newTokens.accessToken;
       }
 
       const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
