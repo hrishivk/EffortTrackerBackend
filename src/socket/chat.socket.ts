@@ -42,6 +42,12 @@ const USER_ERRORS = [
   /^Room not found$/,
   /^Your session is no longer valid\. Please sign in again$/,
   /^You're sending too fast/,
+  /^That isn't a Google Meet link$/,
+  /^Meeting not found$/,
+  /^Only the host or a manager can end this meeting$/,
+  /^Pick a valid date and time$/,
+  /^Pick a time in the future$/,
+  /^Meetings can be scheduled up to a year ahead$/,
 ];
 
 const publicError = (error: any, fallback: string): string => {
@@ -78,12 +84,28 @@ const userFromCookies = (header: string | undefined): { id: string; role: string
   );
 };
 
+// How often scheduled meetings are checked for having started.
+const MEETING_CHECK_MS = 30_000;
+
 const safeAck = (ack: unknown): Ack => (typeof ack === "function" ? (ack as Ack) : () => undefined);
 
 export function initChatSocket(server: http.Server): Server {
   const io = new Server(server, {
     cors: { origin: ALLOWED_ORIGINS, credentials: true },
   });
+
+  // Scheduled meetings: when one's time comes, its room is told it's starting.
+  const meetingTimer = setInterval(async () => {
+    try {
+      for (const due of await roomChatService.startDueMeetings()) {
+        io.to(due.to.map(room)).emit("room:meeting", due.notice);
+      }
+    } catch (error: any) {
+      console.error("[chat] scheduled meetings:", error?.message ?? error);
+    }
+  }, MEETING_CHECK_MS);
+  // Never keeps the process alive on its own.
+  meetingTimer.unref();
 
   io.use(async (socket, next) => {
     const user = userFromCookies(socket.handshake.headers.cookie);
@@ -178,8 +200,52 @@ export function initChatSocket(server: http.Server): Server {
         const out = { ...message, clientId: typeof payload?.clientId === "string" ? payload.clientId : undefined };
         io.to(roomChannel(message.roomId)).emit("room:message", out);
         reply({ ok: true, message: out });
+        // The rest of the room, wherever they are. @-mentioned members hear on
+        // every tab (and get a bell notification); the others only on tabs that
+        // aren't already in this room's chat, which shows the message itself.
+        const told = await roomChatService.recipients(message, payload?.mentions);
+        if (told?.mentioned.length) io.to(told.mentioned.map(room)).emit("room:mention", told.notice);
+        if (told?.others.length) {
+          io.to(told.others.map(room)).except(roomChannel(message.roomId)).emit("room:notify", told.notice);
+        }
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't send the message") });
+      }
+    });
+
+    // A Google Meet started in the room: posted as its link, and everyone else
+    // in the room is told on every tab, wherever they are, so they can join.
+    socket.on("room:meet", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const wait = sendLimiter.check(me);
+        if (wait !== null) throw new Error(`You're sending too fast. Wait ${wait}s`);
+        const message = await roomChatService.startMeeting(
+          caller(),
+          payload?.roomId,
+          payload?.link,
+          payload?.schedule
+        );
+        const out = { ...message, clientId: typeof payload?.clientId === "string" ? payload.clientId : undefined };
+        io.to(roomChannel(message.roomId)).emit("room:message", out);
+        reply({ ok: true, message: out });
+        const told = await roomChatService.meetingRecipients(message, message.meeting);
+        if (told?.to.length) io.to(told.to.map(room)).emit("room:meeting", told.notice);
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't share the meeting") });
+      }
+    });
+
+    // The host (or a manager) ends a shared meeting: its card shows "ended"
+    // for everyone in the room's chat.
+    socket.on("room:meet-end", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const ended = await roomChatService.endMeeting(caller(), payload?.id);
+        io.to(roomChannel(ended.roomId)).emit("room:meeting-ended", ended);
+        reply({ ok: true, ...ended });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't end the meeting") });
       }
     });
 
@@ -193,6 +259,21 @@ export function initChatSocket(server: http.Server): Server {
         reply({ ok: true });
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't delete the message") });
+      }
+    });
+
+    // I've seen the room up to now: everyone in its chat moves my face down.
+    // Only from a channel this socket was let into.
+    socket.on("room:read", async (payload, ack) => {
+      const reply = safeAck(ack);
+      try {
+        const roomId = payload?.roomId;
+        if (typeof roomId !== "string" || !socket.rooms.has(roomChannel(roomId))) throw new Error("Room not found");
+        const read = await roomChatService.markRead(caller(), roomId);
+        io.to(roomChannel(read.roomId)).emit("room:read", read);
+        reply({ ok: true });
+      } catch (error: any) {
+        reply({ ok: false, error: publicError(error, "Couldn't mark the room as read") });
       }
     });
 

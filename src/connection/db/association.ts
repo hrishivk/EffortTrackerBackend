@@ -22,6 +22,9 @@ import initCredentialModel, { Credential } from "../models/credential";
 import initCredentialVerificationModel from "../models/credential_verification";
 import initChatMessageModel from "../models/chat_message";
 import initRoomMessageModel from "../models/room_message";
+import initRoomReadModel from "../models/room_read";
+import initRoomMessageViewModel from "../models/room_message_view";
+import initRoomMeetingModel from "../models/room_meeting";
 import { Sequelize } from "sequelize";
 
 export class Associations {
@@ -517,5 +520,8 @@ export class Associations {
     initCredentialVerificationModel(sequelize);
     initChatMessageModel(sequelize);
     initRoomMessageModel(sequelize);
+    initRoomReadModel(sequelize);
+    initRoomMessageViewModel(sequelize);
+    initRoomMeetingModel(sequelize);
   }
 }

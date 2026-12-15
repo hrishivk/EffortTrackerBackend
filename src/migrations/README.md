@@ -37,6 +37,7 @@ psql -U <username> -d <database> -f src/migrations/033_credentials_vault.sql
 psql -U <username> -d <database> -f src/migrations/034_chat_messages.sql
 psql -U <username> -d <database> -f src/migrations/035_chat_reply_to.sql
 psql -U <username> -d <database> -f src/migrations/036_room_messages.sql
+psql -U <username> -d <database> -f src/migrations/037_room_reads.sql
 ```
 
 (011-013 and 020 are not described below; they were added without a README
@@ -541,3 +542,11 @@ rejected; two NULL codes are allowed.
 36. **036** - Room group chat (docs/room-chat-api.md). Creates
     `room_messages` (room, sender, body, reply_to_id). New table only, so
     `sync()` also creates it on startup.
+
+37. **037** - Who has seen what in a room's chat (docs/room-chat-api.md).
+    Creates `room_reads` (room, user, last_read_at), `room_message_views`
+    (message, user, seen_at) and `room_meetings` (message, room, ended_at,
+    ended_by, scheduled_for, title, reminded_at). `sync()` creates the
+    tables on startup, but if `room_meetings` already exists without
+    `scheduled_for`, `title` and `reminded_at`, startup fails ("column
+    scheduled_for does not exist"): run this migration first, which adds them.

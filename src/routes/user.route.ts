@@ -41,6 +41,7 @@ export class UserRoute {
     this.router.get("/chat/unread-count", roleGuards.allAcess, this.chatController.unreadCount);
     // A room's group chat; the room's own access rule applies (docs/room-chat-api.md).
     this.router.get("/room-messages", roleGuards.allAcess, this.roomChatController.messages);
+    this.router.get("/room-message-info", roleGuards.allAcess, this.roomChatController.info);
     this.router.post("/task", roleGuards.allAcess, this.controller.task);
     // Excel import. allAcess here and narrowed to SP/AM in the controller, so
     // the 403 carries { message } like the rest of the import's errors.

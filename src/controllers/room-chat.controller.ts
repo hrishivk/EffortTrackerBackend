@@ -20,12 +20,40 @@ export class RoomChatController {
     } catch (error: any) {
       const message = error?.message;
       if (message === "Room not found") {
-        return sendResponse(res, HTTP_statusCode.NotFound, { success: false, message });
+        sendResponse(res, HTTP_statusCode.NotFound, { success: false, message });
+        return;
       }
       if (message === STALE_SESSION) {
-        return sendResponse(res, HTTP_statusCode.unAuthorized, { success: false, message });
+        sendResponse(res, HTTP_statusCode.unAuthorized, { success: false, message });
+        return;
       }
       console.error("[room-chat] history:", message);
+      sendResponse(res, HTTP_statusCode.InternalServerError, {
+        success: false,
+        message: "Something went wrong with room chat",
+      });
+    }
+  };
+
+  // "Message info": who has seen one message, and when.
+  public info = async (req: Request, res: Response) => {
+    try {
+      const data = await roomChatService.info(
+        { id: req.user?.id as string, role: req.user?.role, sid: req.user?.sid },
+        req.query.id
+      );
+      sendResponse(res, HTTP_statusCode.OK, { success: true, message: "Message info fetched", data });
+    } catch (error: any) {
+      const message = error?.message;
+      if (message === "Message not found") {
+        sendResponse(res, HTTP_statusCode.NotFound, { success: false, message });
+        return;
+      }
+      if (message === STALE_SESSION) {
+        sendResponse(res, HTTP_statusCode.unAuthorized, { success: false, message });
+        return;
+      }
+      console.error("[room-chat] info:", message);
       sendResponse(res, HTTP_statusCode.InternalServerError, {
         success: false,
         message: "Something went wrong with room chat",

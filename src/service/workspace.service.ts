@@ -1281,7 +1281,11 @@ export class WorkspaceService {
     if (viewer.visibleRoomIds && !viewer.visibleRoomIds.includes(room.id)) {
       throw new Error(ROOM_NOT_FOUND);
     }
-    return { roomId: room.id as string, canManage: viewer.canManage };
+    return {
+      roomId: room.id as string,
+      workspaceId: room.workspace_id as string,
+      canManage: viewer.canManage,
+    };
   }
 
   // ── Join flow ─────────────────────────────────────────────────────────────
