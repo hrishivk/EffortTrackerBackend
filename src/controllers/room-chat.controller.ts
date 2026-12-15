@@ -60,4 +60,18 @@ export class RoomChatController {
       });
     }
   };
+
+  // My unread room messages, per room: the badges on the sidebar and room chat.
+  public unread = async (req: Request, res: Response) => {
+    try {
+      const data = await roomChatService.unreadCounts(req.user?.id as string);
+      sendResponse(res, HTTP_statusCode.OK, { success: true, message: "Unread counts fetched", data });
+    } catch (error: any) {
+      console.error("[room-chat] unread:", error?.message);
+      sendResponse(res, HTTP_statusCode.InternalServerError, {
+        success: false,
+        message: "Something went wrong with room chat",
+      });
+    }
+  };
 }

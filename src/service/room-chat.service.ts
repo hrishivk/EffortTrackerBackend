@@ -1,4 +1,5 @@
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
+import { Database } from "../connection/db/dbConnection";
 import { Room } from "../connection/models/room";
 import { Workspace } from "../connection/models/workspace";
 import { RoomMessage } from "../connection/models/room_message";
@@ -198,6 +199,26 @@ export class RoomChatService {
     const rows = await RoomRead.findAll({ where: { room_id: roomId } });
     const names = await namesOf(rows.map((r) => r.user_id));
     return rows.map((r) => ({ userId: r.user_id, name: names.get(r.user_id) ?? "Someone", readAt: r.last_read_at }));
+  }
+
+  // How many messages in each of my rooms I haven't seen: other people's,
+  // after my read position (or, for a room I've never opened, after I joined
+  // it). Only rooms I'm an active member of; rooms with none are left out.
+  // Kept in the database, so the counts survive logging out.
+  public async unreadCounts(userId: string): Promise<{ roomId: string; workspaceId: string; count: number }[]> {
+    const rows: any[] = await Database.getSequelize().query(
+      `SELECT m.room_id AS "roomId", r.workspace_id AS "workspaceId", COUNT(*)::int AS count
+         FROM tracker.room_members rm
+         JOIN tracker.rooms r ON r.id = rm.room_id
+         JOIN tracker.room_messages m ON m.room_id = rm.room_id AND m.sender_id <> :me
+         LEFT JOIN tracker.room_reads rr ON rr.room_id = rm.room_id AND rr.user_id = :me
+        WHERE rm.user_id = :me
+          AND rm.status = 'active'
+          AND m.created_at > COALESCE(rr.last_read_at, rm.decided_at, rm.created_at)
+        GROUP BY m.room_id, r.workspace_id`,
+      { replacements: { me: userId }, type: QueryTypes.SELECT }
+    );
+    return rows;
   }
 
   // I've seen everything in the room up to now. Only moves forward.

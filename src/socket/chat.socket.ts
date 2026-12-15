@@ -272,6 +272,8 @@ export function initChatSocket(server: http.Server): Server {
         if (typeof roomId !== "string" || !socket.rooms.has(roomChannel(roomId))) throw new Error("Room not found");
         const read = await roomChatService.markRead(caller(), roomId);
         io.to(roomChannel(read.roomId)).emit("room:read", read);
+        // My other tabs clear the room's unread badge.
+        io.to(room(me)).emit("room:read-self", { roomId: read.roomId });
         reply({ ok: true });
       } catch (error: any) {
         reply({ ok: false, error: publicError(error, "Couldn't mark the room as read") });
