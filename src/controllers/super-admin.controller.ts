@@ -7,6 +7,7 @@ import { superAdminService } from "../service/super-admin.service";
 import _ from "lodash";
 import { normalizeUserPayload } from "../utils/userPayload";
 import { toUserDetailsView } from "../utils/userDetailsView";
+import { UNDER_AGE_MESSAGE } from "../utils/userValidation";
 import { orgErrorCode } from "./org.controller";
 import { parseDateRange } from "../utils/dateRange";
 
@@ -28,6 +29,7 @@ const EDIT_USER_STATUS: Record<string, number> = {
   "Email already exists.": HTTP_statusCode.Conflict,
   "Employee ID already exists.": HTTP_statusCode.Conflict,
   "Contact number must be exactly 10 digits": HTTP_statusCode.BadRequest,
+  [UNDER_AGE_MESSAGE]: HTTP_statusCode.BadRequest,
 
   "Role is not valid": HTTP_statusCode.BadRequest,
   "You cannot change your own role": HTTP_statusCode.NoAccess,
@@ -85,6 +87,7 @@ export class SuperAdminController {
         "Email already exists.": HTTP_statusCode.Conflict,
         "Employee ID already exists.": HTTP_statusCode.Conflict,
         "Password is required.": HTTP_statusCode.BadRequest,
+        [UNDER_AGE_MESSAGE]: HTTP_statusCode.BadRequest,
         "A shared user must be assigned to at least one domain": HTTP_statusCode.BadRequest,
         "You can only assign domains you are linked to": HTTP_statusCode.NoAccess,
         "Reporting manager not found": HTTP_statusCode.BadRequest,

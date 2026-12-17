@@ -2,6 +2,7 @@ import { superAdminRepository } from "../repositories/super-admin.repository";
 import { Role } from "../Enums/Role";
 import { AddUserDTO, EditUserDTO } from "../types/user.types";
 import {
+  assertAdultDateOfBirth,
   assertValidBloodGroup,
   assertValidContactNumber,
   assertValidDate,
@@ -244,6 +245,7 @@ export class superAdminService {
     if (!password) {
       throw new Error("Password is required.");
     }
+    assertAdultDateOfBirth(date_of_birth);
     // Domain links are saved for every user that sends them, as updateUser
     // does - gating this on is_shared silently dropped the domains of a
     // non-shared AM, leaving /list-domains empty for them. A shared user is
@@ -949,6 +951,7 @@ export class superAdminService {
       assertValidContactNumber(data.contact_number);
       assertValidBloodGroup(data.blood_group);
       assertValidDate(data.date_of_birth, "Date of birth");
+      assertAdultDateOfBirth(data.date_of_birth);
       assertValidDate(data.joining_date, "Joining date");
 
       if (data.employee_id !== undefined) {

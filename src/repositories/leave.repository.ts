@@ -118,16 +118,18 @@ export class LeaveRepository {
     }
   }
 
-  public async getLeaveBalance(user_id: string) {
+  public async getLeaveBalance(user_id: string, year?: number) {
     try {
       const currentYear = new Date().getFullYear();
+      const wanted = year && Number.isInteger(year) ? year : currentYear;
       let balances = await LeaveBalance.findAll({
-        where: { user_id, year: currentYear },
+        where: { user_id, year: wanted },
         raw: true,
       });
 
-      // If no balance records exist, create default ones
-      if (balances.length === 0) {
+      // Default records are only created for the current year; any other
+      // year answers with whatever rows exist, possibly none.
+      if (balances.length === 0 && wanted === currentYear) {
         const defaultLeaveTypes = [
           { leave_type: "Casual Leave", total: 8 },
           { leave_type: "Sick Leave", total: 6 },

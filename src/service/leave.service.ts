@@ -27,9 +27,9 @@ export class LeaveService {
     }
   }
 
-  public async getLeaveBalance(user_id: string) {
+  public async getLeaveBalance(user_id: string, year?: number) {
     try {
-      return await leaveRepository.getLeaveBalance(user_id);
+      return await leaveRepository.getLeaveBalance(user_id, year);
     } catch (error) {
       throw error;
     }

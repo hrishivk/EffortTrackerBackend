@@ -8,7 +8,9 @@
 // field and it must be left alone; `null` means the caller sent "" and wants
 // the column cleared. Only a real value is ever validated.
 
-export const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+import { todayDateOnly } from "./dateRange";
+
+export const BLOOD_GROUPS =["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 const NAME_PATTERN = /^[A-Za-z ]+$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -70,6 +72,20 @@ export const assertValidDate = (value: string | null | undefined, label: string)
   if (!isRealDate(String(value).trim())) {
     throw new Error(`${label} must be a valid date in YYYY-MM-DD format`);
   }
+};
+
+export const UNDER_AGE_MESSAGE = "User must be at least 18 years old";
+
+// Same rule and wording as the web and app forms. Compared as YYYY-MM-DD
+// strings against today minus 18 years, so the server's timezone cannot shift
+// a birthday by a day. An unparseable date is left to assertValidDate.
+export const assertAdultDateOfBirth = (value: string | null | undefined) => {
+  if (!isPresent(value)) return;
+  const dob = String(value).trim();
+  if (!isRealDate(dob)) return;
+  const [year, month, day] = todayDateOnly().split("-");
+  const cutoff = `${Number(year) - 18}-${month}-${day}`;
+  if (dob > cutoff) throw new Error(UNDER_AGE_MESSAGE);
 };
 
 export const assertValidPassword = (password?: string) => {

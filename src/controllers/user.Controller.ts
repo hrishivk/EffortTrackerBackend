@@ -833,7 +833,9 @@ export class userController {
     try {
       const user_id = req.user?.id;
       if (!user_id) throw new Error("User not authenticated");
-      const data = await leaveService.getLeaveBalance(user_id);
+      // Optional `?year=2027`; without it (or with junk), the current year as before.
+      const year = Number(req.query.year) || undefined;
+      const data = await leaveService.getLeaveBalance(user_id, year);
       sendResponse(res, HTTP_statusCode.OK, {
         success: true,
         message: "Leave balance fetched successfully",
